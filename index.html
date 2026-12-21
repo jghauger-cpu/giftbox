@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1a1030">
+<title>Gift Box</title>
+<style>
+  :root { --bg:#1a1030; --card:#2a1d48; --text:#f5efff; --muted:#b9a9d9; --accent:#ffb627; --ok:#4ade80; --bad:#f87171; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  body { display:flex; flex-direction:column; }
+  main { flex:1; max-width:640px; width:100%; margin:0 auto; padding:20px 18px 90px; }
+  h1 { font-size:2rem; margin:.4em 0 .2em; text-align:center; }
+  h2 { font-size:1.4rem; margin:.3em 0; }
+  p  { line-height:1.5; }
+  .muted { color:var(--muted); }
+  .center { text-align:center; }
+  .card { background:var(--card); border-radius:16px; padding:16px; margin:14px 0; }
+  button { font:inherit; font-size:1.1rem; border:0; border-radius:999px; padding:14px 22px;
+    background:var(--accent); color:#2a1600; font-weight:700; cursor:pointer; width:100%; margin:6px 0; }
+  button.secondary { background:transparent; color:var(--text); border:2px solid var(--muted); font-weight:500; }
+  button:disabled { opacity:.45; }
+  .hidden { display:none !important; }
+  .status { display:flex; align-items:center; gap:8px; justify-content:center; font-size:.95rem; color:var(--muted); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); }
+  .steps { display:flex; gap:8px; justify-content:center; margin:10px 0; }
+  .step { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; background:var(--card); font-weight:700; }
+  .step.done { background:var(--ok); color:#06240f; }
+  .step.current { outline:3px solid var(--accent); }
+  .progress { height:14px; background:#00000055; border-radius:999px; overflow:hidden; margin:8px 0; }
+  .progress > div { height:100%; width:0; background:linear-gradient(90deg,var(--accent),var(--ok)); transition:width .3s; }
+  #lyrics { font-size:1.25rem; line-height:1.7; max-height:46vh; overflow-y:auto; padding:6px 4px; scroll-behavior:smooth; }
+  #lyrics .w { color:#8f80ad; transition:color .2s; }
+  #lyrics .w.hit { color:var(--text); text-shadow:0 0 8px #ffb62788; }
+  #lyrics .w.next { border-bottom:2px solid var(--accent); }
+  #heard { min-height:1.4em; font-style:italic; color:var(--muted); font-size:.95rem; }
+  #gear { position:fixed; right:10px; bottom:10px; width:auto; padding:8px 12px; font-size:1rem;
+    background:transparent; color:#ffffff33; }
+  label { display:block; margin:10px 0 4px; font-weight:600; }
+  input[type=text], textarea { width:100%; font:inherit; padding:10px; border-radius:10px; border:1px solid #ffffff33;
+    background:#00000033; color:var(--text); }
+  textarea { min-height:140px; }
+  input[type=range] { width:100%; }
+  #confetti { position:fixed; inset:0; pointer-events:none; }
+  .big { font-size:4rem; text-align:center; margin:10px 0; }
+</style>
+</head>
+<body>
+<canvas id="confetti"></canvas>
+<main>
+
+  <!-- HOME -->
+  <section id="home">
+    <div class="big">🎁</div>
+    <h1 id="welcomeTitle">A gift for you!</h1>
+    <p class="center muted" id="welcomeText"></p>
+    <div class="card">
+      <p class="center">This box only opens when you have sung <b>three songs</b>.<br>
+        The phone plays the music and listens: sing the lyrics loud and clear!</p>
+      <div class="status"><span class="dot" id="dotHome"></span><span id="bleStatusHome">Box not connected</span></div>
+      <button id="btnConnect">🔗 Connect to the box</button>
+      <button id="btnStart" disabled>🎤 Start the challenge</button>
+    </div>
+  </section>
+
+  <!-- SONG -->
+  <section id="song" class="hidden">
+    <div class="steps" id="steps"></div>
+    <h2 class="center" id="songTitle">Song</h2>
+    <div class="progress"><div id="bar"></div></div>
+    <p class="center muted" id="scoreText">0% — need 60%</p>
+    <div class="card"><div id="lyrics"></div></div>
+    <div id="heard"></div>
+    <audio id="audio" preload="auto"></audio>
+    <button id="btnSing">▶️ Play music and sing</button>
+    <button id="btnNext" class="hidden">Next song ➜</button>
+    <button id="btnRetry" class="secondary hidden">↺ Try this song again</button>
+  </section>
+
+  <!-- DONE -->
+  <section id="done" class="hidden">
+    <div class="big">🎉</div>
+    <h1>You did it!</h1>
+    <p class="center" id="doneText">All three songs sung. Opening the box…</p>
+    <div class="status"><span class="dot" id="dotDone"></span><span id="bleStatusDone"></span></div>
+    <button id="btnOpenAgain" class="hidden">🔓 Open the box</button>
+  </section>
+
+  <!-- SETUP -->
+  <section id="setup" class="hidden">
+    <h1>Setup</h1>
+    <p class="muted">Everything is stored only on this phone. Fill in three songs: a title, the lyrics
+      (paste them in) and the instrumental/karaoke audio file.</p>
+    <div id="songForms"></div>
+    <div class="card">
+      <label for="cfgWelcome">Welcome title</label>
+      <input type="text" id="cfgWelcome">
+      <label for="cfgWelcomeText">Welcome text (optional)</label>
+      <input type="text" id="cfgWelcomeText">
+      <label for="cfgThreshold">Part of the lyrics that must be recognised: <span id="thrVal"></span>%</label>
+      <input type="range" id="cfgThreshold" min="20" max="95" step="5">
+      <label for="cfgSecret">Box secret (must match SECRET in the ESP32 code)</label>
+      <input type="text" id="cfgSecret">
+    </div>
+    <button id="btnSave">💾 Save</button>
+    <div class="card">
+      <h2>Test the box</h2>
+      <div class="status"><span class="dot" id="dotSetup"></span><span id="bleStatusSetup">Box not connected</span></div>
+      <button class="secondary" id="btnConnect2">🔗 Connect</button>
+      <button class="secondary" id="btnTestOpen">🔓 Open</button>
+      <button class="secondary" id="btnTestLock">🔒 Lock</button>
+    </div>
+    <button class="secondary" id="btnResetProgress">Reset challenge progress</button>
+    <button class="secondary" id="btnCloseSetup">Close setup</button>
+  </section>
+
+</main>
+<button id="gear" title="Setup">⚙︎</button>
+
+<script>
+// ====================== Settings ======================
+const SERVICE_UUID = '8f1d0001-6c3a-4b8e-9d2f-3a7c5e9b1a00';
+const CMD_UUID     = '8f1d0002-6c3a-4b8e-9d2f-3a7c5e9b1a00';
+const STATUS_UUID  = '8f1d0003-6c3a-4b8e-9d2f-3a7c5e9b1a00';
+const LANG = 'en-US';
+
+const $ = id => document.getElementById(id);
+const DEFAULT_CFG = {
+  welcome: 'A gift for you!', welcomeText: '', threshold: 60, secret: 'gift2026',
+  songs: [0,1,2].map(i => ({ title: `Song ${i+1}`, lyrics: '', audio: null, audioName: '' })),
+  progress: 0,
+};
+let cfg = structuredClone(DEFAULT_CFG);
+
+// ====================== Storage (IndexedDB, keeps audio files) ======================
+function db() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('giftbox', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+  });
+}
+async function load() {
+  const d = await db();
+  return new Promise(res => {
+    const r = d.transaction('kv').objectStore('kv').get('cfg');
+    r.onsuccess = () => res(r.result ? { ...structuredClone(DEFAULT_CFG), ...r.result } : structuredClone(DEFAULT_CFG));
+    r.onerror = () => res(structuredClone(DEFAULT_CFG));
+  });
+}
+async function save() {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction('kv', 'readwrite');
+    t.objectStore('kv').put(cfg, 'cfg');
+    t.oncomplete = res; t.onerror = () => rej(t.error);
+  });
+}
+
+// ====================== Bluetooth (BLE) ======================
+let device, cmdChar, boxState = '?';
+const isConnected = () => !!(device && device.gatt.connected && cmdChar);
+
+function setBleStatus(text) {
+  for (const s of ['Home','Setup','Done']) {
+    $('bleStatus'+s).textContent = text;
+    $('dot'+s).classList.toggle('on', isConnected());
+  }
+  updateStartButton();
+}
+
+async function connect() {
+  if (!navigator.bluetooth) {
+    alert('This browser has no Web Bluetooth. Use Chrome on Android, and open the page over https.');
+    return false;
+  }
+  try {
+    if (!device) {
+      device = await navigator.bluetooth.requestDevice({ filters: [{ services: [SERVICE_UUID] }] });
+      device.addEventListener('gattserverdisconnected', () => { cmdChar = null; setBleStatus('Box disconnected'); });
+    }
+    setBleStatus('Connecting…');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    cmdChar = await service.getCharacteristic(CMD_UUID);
+    const st = await service.getCharacteristic(STATUS_UUID);
+    st.addEventListener('characteristicvaluechanged', e => onBoxMessage(new TextDecoder().decode(e.target.value)));
+    await st.startNotifications();
+    onBoxMessage(new TextDecoder().decode(await st.readValue()));
+    return true;
+  } catch (e) {
+    console.warn(e);
+    setBleStatus('Not connected (' + e.message + ')');
+    return false;
+  }
+}
+
+async function ensureConnected() {
+  if (isConnected()) return true;
+  for (let i = 0; i < 3; i++) { if (await connect()) return true; await sleep(1000); }
+  return false;
+}
+
+function onBoxMessage(msg) {
+  console.log('box:', msg);
+  if (msg.startsWith('STATE:')) boxState = msg.slice(6);
+  const text = msg === 'ERR:WRONG_SECRET' ? 'Box says: wrong secret!' :
+               `Box connected — ${boxState === 'OPEN' ? 'open 🔓' : 'locked 🔒'}`;
+  setBleStatus(text);
+}
+
+async function sendCmd(cmd) {
+  if (!(await ensureConnected())) return false;
+  await cmdChar.writeValue(new TextEncoder().encode(cmd));
+  return true;
+}
+
+// ====================== Lyrics matching ======================
+const norm = w => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]/g, '');
+
+function lev(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const m = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) m[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++)
+      m[i][j] = Math.min(m[i-1][j] + 1, m[i][j-1] + 1, m[i-1][j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+  return m[a.length][b.length];
+}
+function similar(heard, want) {
+  if (heard === want) return true;
+  if (want.length >= 4 && heard.length >= 4) {
+    if (lev(heard, want) <= (want.length >= 7 ? 2 : 1)) return true;
+    if (want.startsWith(heard) || heard.startsWith(want)) return true;
+  }
+  return false;
+}
+
+let words = [];      // [{n: normalised, el: span, hit: bool}]
+let pointer = 0;     // next expected lyric word
+let songIdx = 0;
+let completed = false;
+
+function renderLyrics(text) {
+  const box = $('lyrics'); box.innerHTML = ''; words = []; pointer = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const div = document.createElement('div');
+    if (!line.trim()) div.innerHTML = '&nbsp;';
+    for (const raw of line.split(/\s+/).filter(Boolean)) {
+      const n = norm(raw);
+      const span = document.createElement('span');
+      span.textContent = raw + ' ';
+      if (n) { span.className = 'w'; words.push({ n, el: span, hit: false }); }
+      div.appendChild(span);
+    }
+    box.appendChild(div);
+  }
+  markNext(); updateScore();
+}
+
+function markNext() {
+  words.forEach(w => w.el.classList.remove('next'));
+  if (words[pointer]) {
+    words[pointer].el.classList.add('next');
+    const box = $('lyrics'), el = words[pointer].el;
+    box.scrollTop = el.offsetTop - box.offsetTop - box.clientHeight / 3;
+  }
+}
+
+function consumeHeardWord(h) {
+  h = norm(h); if (!h) return;
+  // look a bit ahead of where we are; singers skip words, recognisers drop words
+  const end = Math.min(words.length, pointer + 25);
+  for (let j = pointer; j < end; j++) {
+    if (similar(h, words[j].n)) { hit(j); return; }
+  }
+  // lost our place? resync on a longer, distinctive word further ahead
+  if (h.length >= 5) {
+    const far = Math.min(words.length, pointer + 80);
+    for (let j = pointer + 25; j < far; j++) if (h === words[j].n) { hit(j); return; }
+  }
+}
+function hit(j) {
+  words[j].hit = true; words[j].el.classList.add('hit');
+  pointer = j + 1; markNext(); updateScore();
+}
+
+function score() { return words.length ? words.filter(w => w.hit).length / words.length : 0; }
+function updateScore() {
+  const pct = Math.round(score() * 100);
+  $('bar').style.width = Math.min(100, pct / cfg.threshold * 100) + '%';
+  $('scoreText').textContent = `${pct}% sung — need ${cfg.threshold}%`;
+  if (!completed && pct >= cfg.threshold && words.length) songCompleted();
+}
+
+// ====================== Speech recognition ======================
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec, listening = false, consumed = {};
+
+function startListening() {
+  if (!SR) { alert('Speech recognition is not available. Use Chrome on Android.'); return; }
+  listening = true;
+  rec = new SR();
+  rec.lang = LANG; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
+  consumed = {};
+  rec.onresult = e => {
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const t = e.results[i][0].transcript.trim();
+      const ws = t.split(/\s+/).filter(Boolean);
+      const done = consumed[i] || 0;
+      for (let k = done; k < ws.length; k++) consumeHeardWord(ws[k]);
+      consumed[i] = Math.max(done, ws.length);
+      $('heard').textContent = '🎤 ' + t;
+    }
+  };
+  rec.onerror = e => { if (e.error === 'not-allowed') { alert('Please allow the microphone.'); stopListening(); } };
+  rec.onend = () => { if (listening) { try { consumed = {}; rec.start(); } catch {} } }; // Android stops often; restart
+  try { rec.start(); } catch {}
+}
+function stopListening() { listening = false; try { rec && rec.stop(); } catch {} }
+
+// ====================== Game flow ======================
+let audioUrl;
+
+function show(id) {
+  for (const s of ['home','song','done','setup']) $(s).classList.toggle('hidden', s !== id);
+  $('gear').classList.toggle('hidden', id === 'setup');
+}
+
+function songsReady() { return cfg.songs.every(s => s.lyrics.trim() && s.audio); }
+
+function updateStartButton() {
+  $('btnStart').disabled = !songsReady();
+  $('btnStart').textContent = songsReady() ? (cfg.progress > 0 ? `🎤 Continue (song ${Math.min(cfg.progress+1,3)} of 3)` : '🎤 Start the challenge')
+                                           : '⚙︎ Songs not set up yet';
+}
+
+function renderSteps() {
+  $('steps').innerHTML = [0,1,2].map(i =>
+    `<div class="step ${i < cfg.progress ? 'done' : ''} ${i === songIdx ? 'current' : ''}">${i < cfg.progress ? '✓' : i+1}</div>`).join('');
+}
+
+function openSong(i) {
+  songIdx = i; completed = false;
+  const s = cfg.songs[i];
+  $('songTitle').textContent = s.title;
+  renderLyrics(s.lyrics);
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = URL.createObjectURL(s.audio);
+  $('audio').src = audioUrl;
+  $('heard').textContent = '';
+  $('btnSing').classList.remove('hidden'); $('btnSing').disabled = false;
+  $('btnNext').classList.add('hidden'); $('btnRetry').classList.add('hidden');
+  renderSteps(); show('song');
+}
+
+async function sing() {
+  $('btnSing').disabled = true; $('btnSing').textContent = '🎶 Singing…';
+  keepAwake();
+  startListening();
+  try { await $('audio').play(); } catch (e) { alert('Could not play audio: ' + e.message); }
+}
+
+$('audio').addEventListener('ended', () => {
+  stopListening();
+  if (!completed) {
+    $('heard').textContent = `So close! ${Math.round(score()*100)}% — you need ${cfg.threshold}%. Try again!`;
+    $('btnRetry').classList.remove('hidden');
+    $('btnSing').classList.add('hidden');
+  }
+});
+
+async function songCompleted() {
+  completed = true;
+  cfg.progress = Math.max(cfg.progress, songIdx + 1); save();
+  renderSteps(); confetti(1500);
+  $('heard').textContent = '✅ Song complete! Keep singing to the end, or move on.';
+  $('btnSing').classList.add('hidden'); $('btnRetry').classList.add('hidden');
+  $('btnNext').textContent = songIdx < 2 ? 'Next song ➜' : '🎁 Open the box!';
+  $('btnNext').classList.remove('hidden');
+}
+
+async function next() {
+  stopListening(); $('audio').pause();
+  if (songIdx < 2) openSong(songIdx + 1); else finish();
+}
+
+async function finish() {
+  show('done'); confetti(6000);
+  $('doneText').textContent = 'All three songs sung. Opening the box…';
+  const ok = await sendCmd('OPEN:' + cfg.secret);
+  $('doneText').textContent = ok ? 'Open the box! 🎁' : 'Could not reach the box. Make sure it is on, then tap the button.';
+  $('btnOpenAgain').classList.toggle('hidden', ok);
+}
+
+// Hidden helper for the gift-giver: tap the song title 5 times quickly to skip a song
+let taps = 0, tapTimer;
+$('songTitle').addEventListener('click', () => {
+  taps++; clearTimeout(tapTimer); tapTimer = setTimeout(() => taps = 0, 1500);
+  if (taps >= 5) { taps = 0; if (!completed) songCompleted(); }
+});
+
+let wakeLock;
+async function keepAwake() { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
+
+// ====================== Setup screen ======================
+function renderSetup() {
+  $('songForms').innerHTML = cfg.songs.map((s, i) => `
+    <div class="card">
+      <h2>Song ${i+1}</h2>
+      <label>Title</label><input type="text" id="t${i}">
+      <label>Lyrics</label><textarea id="l${i}" placeholder="Paste the lyrics here, one line per line"></textarea>
+      <label>Instrumental audio (mp3/m4a)</label>
+      <input type="file" id="a${i}" accept="audio/*">
+      <p class="muted" id="an${i}">${s.audioName ? 'Saved: ' + s.audioName : 'No audio file yet'}</p>
+    </div>`).join('');
+  cfg.songs.forEach((s, i) => { $('t'+i).value = s.title; $('l'+i).value = s.lyrics; });
+  $('cfgWelcome').value = cfg.welcome; $('cfgWelcomeText').value = cfg.welcomeText;
+  $('cfgThreshold').value = cfg.threshold; $('thrVal').textContent = cfg.threshold;
+  $('cfgSecret').value = cfg.secret;
+}
+$('cfgThreshold').oninput = e => $('thrVal').textContent = e.target.value;
+
+$('btnSave').onclick = async () => {
+  cfg.songs.forEach((s, i) => {
+    s.title = $('t'+i).value.trim() || `Song ${i+1}`;
+    s.lyrics = $('l'+i).value;
+    const f = $('a'+i).files[0];
+    if (f) { s.audio = f; s.audioName = f.name; }
+  });
+  cfg.welcome = $('cfgWelcome').value; cfg.welcomeText = $('cfgWelcomeText').value;
+  cfg.threshold = +$('cfgThreshold').value; cfg.secret = $('cfgSecret').value.trim();
+  try { await save(); applyTexts(); renderSetup(); alert('Saved ✔'); } catch (e) { alert('Save failed: ' + e.message); }
+};
+
+function applyTexts() {
+  $('welcomeTitle').textContent = cfg.welcome; $('welcomeText').textContent = cfg.welcomeText;
+  updateStartButton();
+}
+
+// ====================== Confetti ======================
+function confetti(ms) {
+  const c = $('confetti'), x = c.getContext('2d');
+  c.width = innerWidth; c.height = innerHeight;
+  const colors = ['#ffb627','#4ade80','#f472b6','#60a5fa','#fff'];
+  const ps = Array.from({ length: 160 }, () => ({ x: Math.random()*c.width, y: -20 - Math.random()*c.height*.5,
+    vx: (Math.random()-.5)*3, vy: 2 + Math.random()*4, r: 4 + Math.random()*5, a: Math.random()*6, col: colors[Math.random()*5|0] }));
+  const t0 = performance.now();
+  (function frame(t) {
+    x.clearRect(0, 0, c.width, c.height);
+    for (const p of ps) {
+      p.x += p.vx; p.y += p.vy; p.a += .1;
+      if (p.y > c.height && t - t0 < ms) { p.y = -10; p.x = Math.random()*c.width; }
+      x.save(); x.translate(p.x, p.y); x.rotate(p.a); x.fillStyle = p.col; x.fillRect(-p.r/2, -p.r/2, p.r, p.r*1.6); x.restore();
+    }
+    if (t - t0 < ms + 4000) requestAnimationFrame(frame); else x.clearRect(0, 0, c.width, c.height);
+  })(t0);
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// ====================== Wire up ======================
+$('btnConnect').onclick = connect;
+$('btnConnect2').onclick = connect;
+$('btnStart').onclick = () => openSong(Math.min(cfg.progress, 2));
+$('btnSing').onclick = sing;
+$('btnRetry').onclick = () => openSong(songIdx);
+$('btnNext').onclick = next;
+$('btnOpenAgain').onclick = finish;
+$('btnTestOpen').onclick = () => sendCmd('OPEN:' + $('cfgSecret').value.trim());
+$('btnTestLock').onclick = () => sendCmd('LOCK:' + $('cfgSecret').value.trim());
+$('btnResetProgress').onclick = async () => { cfg.progress = 0; await save(); updateStartButton(); alert('Progress reset'); };
+$('gear').onclick = () => { renderSetup(); show('setup'); };
+$('btnCloseSetup').onclick = () => show('home');
+
+(async () => {
+  cfg = await load();
+  applyTexts();
+  if (!songsReady()) { renderSetup(); show('setup'); } else show('home');
+})();
+</script>
+</body>
+</html>
