@@ -245,7 +245,7 @@ let songIdx = 0;
 let completed = false;
 
 function renderLyrics(text) {
-  const box = $('lyrics'); box.innerHTML = ''; words = []; pointer = 0;
+  const box = $('lyrics'); box.innerHTML = ''; words = []; pointer = 0; recent = [];
   for (const line of text.split(/\r?\n/)) {
     const div = document.createElement('div');
     if (!line.trim()) div.innerHTML = '&nbsp;';
@@ -253,7 +253,12 @@ function renderLyrics(text) {
       const n = norm(raw);
       const span = document.createElement('span');
       span.textContent = raw + ' ';
-      if (n) { span.className = 'w'; words.push({ n, el: span, hit: false }); }
+      if (n) {
+        span.className = 'w';
+        const idx = words.length;
+        span.onclick = () => { pointer = idx; recent = []; markNext(); };  // tap a word to move the marker there
+        words.push({ n, el: span, hit: false });
+      }
       div.appendChild(span);
     }
     box.appendChild(div);
@@ -270,21 +275,57 @@ function markNext() {
   }
 }
 
-function consumeHeardWord(h) {
-  h = norm(h); if (!h) return;
-  // look a bit ahead of where we are; singers skip words, recognisers drop words
-  const end = Math.min(words.length, pointer + 25);
-  for (let j = pointer; j < end; j++) {
-    if (similar(h, words[j].n)) { hit(j); return; }
+// Common short words: on their own they are no evidence of where in the song we are
+const STOP = new Set(('a an the and or but i im you your me my we our us he she it its they them to of in on at for ' +
+  'with is are was be been oh ooh yeah la na hey so no all just do dont can cant will that this').split(' '));
+let recent = [];     // last few heard words, newest last
+
+// How many of the heard words before `h` also match the lyric words before position j
+function context(j) {
+  let n = 0;
+  for (let k = 1; k <= 3; k++) {
+    const hw = recent[recent.length - 1 - k], lw = words[j - k];
+    if (!hw || !lw || !similar(hw, lw.n)) break;
+    n++;
   }
-  // lost our place? resync on a longer, distinctive word further ahead
-  if (h.length >= 5) {
-    const far = Math.min(words.length, pointer + 80);
-    for (let j = pointer + 25; j < far; j++) if (h === words[j].n) { hit(j); return; }
+  return n;
+}
+
+// Furthest the singer can plausibly be, judged by how far the music has played
+function audioCap() {
+  const a = $('audio');
+  if (!a.duration || !isFinite(a.duration)) return words.length;
+  const est = a.currentTime / a.duration * words.length;
+  return Math.min(words.length, Math.ceil(est + Math.max(20, words.length * 0.25)));
+}
+
+function consumeHeardWord(raw) {
+  const h = norm(raw); if (!h) return;
+  recent.push(h); if (recent.length > 6) recent.shift();
+
+  const stop = STOP.has(h);
+  const lo = Math.max(0, pointer - 30), hi = Math.min(audioCap(), pointer + 20);
+  let best = -1, bestCtx = -1, bestDist = 1e9;
+  for (let j = lo; j < hi; j++) {
+    if (!similar(h, words[j].n)) continue;
+    const ctx = context(j), d = j - pointer;
+    let ok;
+    if (d >= 0 && d <= 2) ok = true;              // the next couple of words: accept
+    else if (d > 2) ok = stop ? ctx >= 2 : ctx >= 1; // jump ahead: needs words in a row
+    else ok = ctx >= 2;                          // go back: needs 3 words in a row
+    if (!ok) continue;
+    const dist = Math.abs(d) + (d < 0 ? 5 : 0);  // prefer forward, then nearest
+    if (ctx > bestCtx || (ctx === bestCtx && dist < bestDist)) { best = j; bestCtx = ctx; bestDist = dist; }
+  }
+  if (best >= 0) {
+    // the words in a row that confirmed the match count as sung too
+    for (let k = 1; k <= bestCtx; k++) markHit(best - k);
+    hit(best);
   }
 }
+function markHit(j) { if (words[j]) { words[j].hit = true; words[j].el.classList.add('hit'); } }
 function hit(j) {
-  words[j].hit = true; words[j].el.classList.add('hit');
+  markHit(j);
   pointer = j + 1; markNext(); updateScore();
 }
 
